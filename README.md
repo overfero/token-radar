@@ -1,8 +1,8 @@
 # Token Radar
 
 [![make.fun token radar](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
-[![Token Radar rank](https://make.fun/badge/token-radar-01/feruko6/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01)
-[![Token Radar reward](https://make.fun/badge/token-radar-01/feruko6/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01)
+[![Token Radar rank](https://make.fun/badge/token-radar-01/overfero/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01)
+[![Token Radar reward](https://make.fun/badge/token-radar-01/overfero/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01)
 
 A pre-token launch radar built for the make.fun **Build the best token launch radar**
 bounty. One sealed snapshot goes in; a ranked board, an offline dashboard, three
