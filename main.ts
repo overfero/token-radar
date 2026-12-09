@@ -1,9 +1,9 @@
-// Token Radar 2.0: one snapshot in, one ranked radar out.
+// Token Radar 3.0: one snapshot in, one evidence-first radar out.
 //
-// Reads /input/snapshot.json, scores every pre-token protocol with lib/model.ts, writes
-// /output/board.json and /output/data.js, copies dashboard/ and screenshots/ to /output,
-// then writes /output/dossier.json with the vendored make.fun library. Node 22, the
-// standard library only.
+// Reads /input/snapshot.json, fits a Huber size curve and peer odds in lib/model.ts,
+// writes /output/board.json and /output/data.js, copies dashboard/ and screenshots/ to
+// /output, then writes /output/dossier.json with the vendored make.fun library. Node 22,
+// the standard library only.
 //
 // Local run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 
@@ -143,6 +143,6 @@ writeFileSync(
 );
 
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols scanned, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.early_size} early, ${radar.excluded_size} rule-excluded, ${radar.live_size} live set aside)\n` +
+  `token radar: ${snapshot.protocols.length} protocols scanned, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.watchlist_size} watchlist, ${radar.above_size} above floor, ${radar.early_size} early; ${radar.unranked_size} exchange/versioned; ${radar.live_size} of ${radar.live_total} live shown)\n` +
     `token radar: wrote board.json, data.js, dashboard/ (3 files), screenshots/ (${shots.length} images) and dossier.json to ${out}\n`,
 );

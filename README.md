@@ -12,11 +12,11 @@ screenshots and a dossier come out.
 
 `main.ts` reads `/input/snapshot.json` and writes:
 
-- `/output/board.json` — **226 ranked rows**, each carrying an implied launch value and a
-  seven-step farm plan.
-- `/output/data.js` — the same board plus the live-token and rule-excluded sets the
-  dashboard reads.
-- `/output/dashboard/` — `index.html`, `app.css`, `app.js`, with no network requests.
+- `/output/board.json` — **245 ranked rows**, each carrying an implied launch value, an
+  80% bootstrap rank band and a seven-step farm plan.
+- `/output/data.js` — the same board plus the live-token and set-aside sets the dashboard
+  reads.
+- `/output/dashboard/` — `index.html`, `app.css`, `app.js`; no network requests.
 - `/output/screenshots/` — the board, a protocol detail, and a filtered early-stage view.
 - `/output/dossier.json` — assembled by `vendor/makefun-board.ts` under a 65,536-byte text
   cap.
@@ -32,29 +32,49 @@ Node 22.18 or later, standard library only. No install and no build step.
 
 ## The model
 
-Every row is scored by the same function:
+Every row is scored by the same fitted function:
 
 ```
-implied = TVL
-        × category multiple
-        × growth multiplier
-        × maturity multiplier
-        × breadth multiplier
+log10(market cap / TVL) = b0 + b1·z + b2·z² + b3·growth
+                        + b4·log(age) + b5·chains + category effect
+
+implied value = TVL × 10^(log10 multiple)
 ```
 
-- **Category multiple** is the only hand-set input. Chains and DEXs sit high because they
-  capture fees directly; curators and allocators sit lower because their TVL is other
-  people's capital; bridges and liquid staking sit lower still because their TVL is a
-  wrapped, staked or bridged product.
-- **Growth** is the seven-day TVL change, clamped to -40%..+80% and damped to a 0.35 weight.
-- **Maturity** climbs from 0.55 to 1.00 across 1,460 days of running with no token.
-- **Breadth** adds 2% per chain beyond the first, capped at four chains.
+The curve is fitted on the **128 live tokens** in the snapshot with a Huber loss and a small
+ridge term. `z` is `log10(TVL)` centred on the live peers. The **category effect** is the
+shrunk median residual of live peers in that category; small categories are pulled toward
+zero. The fit is `R² 0.194` with a Huber scale of `0.833` — a deliberately humble curve, not
+a price oracle.
 
-The watchlist is a floor, never a ceiling. The board carries all **40 watchlist protocols**
-and all **186 pre-token protocols below the $50M floor**. The **92 above-floor records** the
-house rule leaves out (wrapped, staked, bridged or exchange records) sit in a separate
-dashboard tab and are never ranked. The **24 live-token protocols** are set aside in their
-own tab as a reference.
+The second signal is **peer odds**. For every candidate, the model finds the `k = 15`
+nearest pre-token peers on peer-relative TVL and age, seven-day growth, chain breadth,
+fitted category effect and product flag, then reports the share of those peers that sit on
+the watchlist and the share above the floor. The displayed odds are leave-one-out, and the
+dashboard reports the same leave-one-out validation: **AUC 0.916 watchlist / 0.930 above
+floor**, Brier `0.091 / 0.094`.
+
+A **Huber residual bootstrap** (`200` draws, seed `20261214`) gives each row a 10th–90th
+percentile rank band. It says how much the rank would move if the live-peer residual
+distribution repeated; it is a robustness interval for the ranking, not a confidence
+interval for a token price.
+
+The **pro-rata farm economics** are intentionally simple: assume an 8% launch pool, share it
+by `capital / (TVL + capital)`, multiply by the peer odds, and subtract gas plus a 0.1%
+opportunity cost. The result is illustrative, not a promise of an airdrop.
+
+## The ranked set
+
+The board carries every **40 watchlist protocols**, every **19 direct pre-token protocol
+above the $50M floor**, and every **186 rankable pre-token protocol below the floor** —
+**245 launch candidates** in total.
+
+The **44 product-like records above the floor** (wrapped, staked or bridged assets) and the
+**29 exchange records above the floor** are shown in the **Set aside** tab and never ranked:
+their TVL belongs to an asset that already trades, so ranking them as launch candidates
+would double-count it. Another **24 below-floor exchange or versioned records** are also not
+launch candidates. That accounts for all **342 pre-token records**; the **416 live-token
+protocols** are reference material, with the largest **24** in the **Live** tab.
 
 A blank token field is not proof that no token exists. It is the snapshot saying it records
 none.
@@ -63,18 +83,21 @@ none.
 
 Open `dashboard/index.html` after a build (it reads `../data.js`). Three views:
 
-1. **Radar** — the 226 ranked pre-token rows, filterable by search, category, chain and tier.
-2. **Live** — 24 protocols whose token already trades.
-3. **Excluded** — 92 above-floor records, each with the reason it is set aside.
+1. **Radar** — 245 ranked candidates, filterable by search, category, chain and tier, with
+   a sortable rank / value / odds / TVL / growth / age board and URL-addressable state.
+2. **Set aside** — 73 above-floor records, each with the reason it is not ranked.
+3. **Live** — 24 protocols whose token already trades.
 
-Click a radar row for the equation, a one-step sensitivity table and the farm plan. The page
-makes no network requests; all data and code are local.
+The cover repeats the top three direct picks, the fit `R²`, the peer AUC, the bootstrap
+settings and the pro-rata pool assumption. The model panel prints the coefficients, the
+learned category effects and the full accounting. Click a radar row for the fitted
+equation, peer odds, bootstrap rank band, farm economics and the seven costed steps.
 
 ## Files
 
 ```
 main.ts                  entrypoint
-lib/model.ts             scoring, board builder, farm plans
+lib/model.ts             Huber fit, peer odds, bootstrap, board builder, farm plans
 dashboard/               offline page (index.html, app.css, app.js)
 screenshots/             1-board.png, 2-detail.png, 3-filtered.png
 vendor/makefun-board.ts  dossier library, copied from the kit
