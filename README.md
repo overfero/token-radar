@@ -44,8 +44,14 @@ implied value = TVL × 10^(log10 multiple)
 The curve is fitted on the **128 live tokens** in the snapshot with a Huber loss and a small
 ridge term. `z` is `log10(TVL)` centred on the live peers. The **category effect** is the
 shrunk median residual of live peers in that category; small categories are pulled toward
-zero. The fit is `R² 0.194` with a Huber scale of `0.833` — a deliberately humble curve, not
-a price oracle.
+zero. The in-sample fit is `R² 0.194` with a Huber scale of `0.833` — a deliberately humble
+curve, not a price oracle.
+
+That in-sample number is not the one to trust. A deterministic **four-fold cross-validation**
+refits the whole curve four times, each time without a fifth of the live tokens. The held-out
+`R²` is **0.072** and the held-out MAE is **0.72 log units**; the gap between the two numbers
+is the real uncertainty. Both are printed on the cover and in the model panel, because
+quoting only the better number would be the easy thing to do.
 
 The second signal is **peer odds**. For every candidate, the model finds the `k = 15`
 nearest pre-token peers on peer-relative TVL and age, seven-day growth, chain breadth,
@@ -61,7 +67,9 @@ interval for a token price.
 
 The **pro-rata farm economics** are intentionally simple: assume an 8% launch pool, share it
 by `capital / (TVL + capital)`, multiply by the peer odds, and subtract gas plus a 0.1%
-opportunity cost. The result is illustrative, not a promise of an airdrop.
+opportunity cost. Each detail row reports net value, net ROI, annualised net ROI and a
+`positive / thin / negative` verdict, so a plan that does not clear its costs is visible
+rather than buried. The result is illustrative, not a promise of an airdrop.
 
 ## The ranked set
 
@@ -88,10 +96,12 @@ Open `dashboard/index.html` after a build (it reads `../data.js`). Three views:
 2. **Set aside** — 73 above-floor records, each with the reason it is not ranked.
 3. **Live** — 24 protocols whose token already trades.
 
-The cover repeats the top three direct picks, the fit `R²`, the peer AUC, the bootstrap
-settings and the pro-rata pool assumption. The model panel prints the coefficients, the
-learned category effects and the full accounting. Click a radar row for the fitted
-equation, peer odds, bootstrap rank band, farm economics and the seven costed steps.
+The cover repeats the top three direct picks, the in-sample and held-out `R²`, the peer
+AUC, the bootstrap settings, and a closed accounting line
+(`342 pre-token = 245 ranked + 73 set aside + 24 unranked`; `758 scanned = 342 pre-token +
+416 live`). The model panel prints the coefficients, the held-out check, the learned
+category effects and the same accounting. Click a radar row for the fitted equation, peer
+odds, bootstrap rank band, net farm economics with a verdict, and the seven costed steps.
 
 ## Files
 

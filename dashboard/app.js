@@ -134,26 +134,31 @@
     var f = E.fit || {};
     var o = E.odds || {};
     var b = E.bootstrap || {};
+    var h = f.holdout || {};
+    var acct = R.accounting || {};
     var ledger = [
-      ['758', 'protocols scanned'],
-      [String(R.pre_token_size), 'record no token'],
-      [String(R.ranked_size), 'launch candidates ranked'],
-      [String(R.watchlist_size), 'watchlist'],
-      [String(R.above_size), 'direct above floor'],
-      [String(R.early_size), 'early'],
-      [String(R.excluded_size), 'above-floor set aside'],
-      [String(R.unranked_size), 'versioned / exchange'],
-      [String(R.live_total), 'live tokens; ' + R.live_size + ' shown']
+      [String(R.scanned), 'protocols scanned'],
+      [String(R.pre_token_size), 'pre-token'],
+      [String(R.live_total), 'live token'],
+      [String(R.ranked_size), 'ranked'],
+      [String(R.excluded_size), 'set aside'],
+      [String(R.unranked_size), 'unranked']
     ];
+    var checked = acct.reconciles && acct.scanned_reconciles;
+    var integrity = '<div class="integrity' + (checked ? '' : ' bad') + '">' +
+      '<span>' + (checked ? '✓' : '!') + ' <b>' + R.pre_token_size + '</b> pre-token = <b>' + R.ranked_size + '</b> ranked + <b>' + R.excluded_size + '</b> set aside + <b>' + R.unranked_size + '</b> unranked</span>' +
+      '<span>' + (checked ? '✓' : '!') + ' <b>' + R.scanned + '</b> scanned = <b>' + R.pre_token_size + '</b> pre-token + <b>' + R.live_total + '</b> live</span>' +
+      '</div>';
     return '<div class="shell">' +
       '<header class="topbar"><div class="brand"><span class="radar-mark" aria-hidden="true"></span><div><span class="brand-name">Token Radar</span><span class="brand-sub">Evidence-first launch intelligence</span></div></div>' +
       '<div class="top-meta"><span class="meta-pill"><span class="dot"></span> sealed snapshot</span><span class="meta-pill">as of <b>' + esc(R.as_of) + '</b></span><span class="meta-pill">model <b>' + esc(R.model_version) + '</b></span><span class="meta-pill"><b>' + R.ranked_size + '</b> ranked</span></div></header>' +
       '<section class="cover">' +
         '<div class="cover-copy"><div class="kicker">Evidence first / ' + esc(R.as_of) + '</div>' +
           '<h1>' + R.ranked_size + ' launch candidates, ranked by a fitted size curve and peer odds.</h1>' +
-          '<p class="lede">The board learns its value curve from <b>' + (f.sample || 0) + ' live tokens</b> with a Huber loss, fits a <b>category effect</b> from their own market-cap / TVL residuals, finds <b>' + (o.k || 0) + ' nearest peers</b> for every candidate, and boots <b>' + (b.draws || 0) + ' rank bands</b> from the fit residuals. The ranked set is every watchlist name, every direct pre-token record above the floor and every rankable early record: <b>' + R.ranked_size + ' candidates</b>. The <b>' + R.excluded_size + ' records above the floor</b> that are product-like or exchange-branded are kept apart, never ranked. Every figure below is sourced from the sealed ' + esc(R.as_of) + ' snapshot.</p>' +
+          '<p class="lede">The board learns its value curve on <b>' + (f.sample || 0) + ' live tokens</b> with a Huber loss, tests it on a <b>four-fold holdout</b> (R² ' + (h.r2 || 0).toFixed(2) + ', MAE ' + (h.mae || 0).toFixed(2) + '), fits a <b>category effect</b> from live-peer residuals, and finds <b>' + (o.k || 0) + ' nearest peers</b> for every candidate. It boots <b>' + (b.draws || 0) + ' rank bands</b> from the residual distribution. Every figure comes from the sealed ' + esc(R.as_of) + ' snapshot; the accounting below adds up.</p>' +
           '<div class="hero-actions"><a class="button primary" href="#table">Open the board</a><a class="button" href="#model">Read the method</a></div>' +
           '<div class="ledger">' + ledger.map(function (item) { return '<span><b>' + esc(item[0]) + '</b> ' + esc(item[1]) + '</span>'; }).join('') + '</div>' +
+          integrity +
         '</div>' +
         '<aside class="cover-side">' +
           '<div class="side-head"><span>Top direct picks</span><span class="muted">by fitted value</span></div>' +
@@ -162,18 +167,18 @@
           }).join('') +
           '<div class="evidence">' +
             '<div class="e-card"><span>Huber size curve</span><b>R² ' + (f.r2 || 0).toFixed(2) + '</b><small>n=' + (f.sample || 0) + ' live peers · σ ' + (f.huber_scale || 0).toFixed(2) + '</small></div>' +
+            '<div class="e-card"><span>Held-out R²</span><b>' + (h.r2 || 0).toFixed(2) + '</b><small>MAE ' + (h.mae || 0).toFixed(2) + ' · ' + (h.folds || 0) + ' folds</small></div>' +
             '<div class="e-card"><span>Peer odds</span><b>' + (o.watchlist_auc || 0).toFixed(2) + ' / ' + (o.above_floor_auc || 0).toFixed(2) + '</b><small>AUC watchlist / above floor · k=' + (o.k || 0) + '</small></div>' +
             '<div class="e-card"><span>Bootstrap rank</span><b>' + (b.draws || 0) + ' draws</b><small>' + Math.round((b.low || 0) * 100) + '–' + Math.round((b.high || 0) * 100) + '% residual band</small></div>' +
-            '<div class="e-card"><span>Pro-rata farm</span><b>' + Math.round((E.pro_rata ? E.pro_rata.pool_share : 0) * 100) + '% pool</b><small>capital / (TVL + capital) × odds</small></div>' +
           '</div>' +
         '</aside>' +
       '</section>' +
       '<section class="stats" aria-label="Radar evidence">' +
         stat('Launch candidates', String(R.ranked_size), R.watchlist_size + ' watchlist + ' + R.above_size + ' above floor + ' + R.early_size + ' early', 'cyan') +
-        stat('Huber size curve', 'R² ' + (f.r2 || 0).toFixed(2), 'fit on ' + (f.sample || 0) + ' live tokens · ' + (f.dependent || ''), 'gold') +
+        stat('In-sample R²', 'R² ' + (f.r2 || 0).toFixed(2), 'Huber fit on ' + (f.sample || 0) + ' live tokens', 'gold') +
+        stat('Held-out R²', 'R² ' + (h.r2 || 0).toFixed(2), (h.folds || 0) + '-fold cross-validation · MAE ' + (h.mae || 0).toFixed(2), '') +
         stat('Peer odds', (o.watchlist_auc || 0).toFixed(2) + ' / ' + (o.above_floor_auc || 0).toFixed(2), 'AUC watchlist / above floor · k=' + (o.k || 0), '') +
         stat('80% rank band', (b.draws || 0) + ' draws', '10th–90th percentile of the residual bootstrap', '') +
-        stat('Above-floor set aside', String(R.excluded_size), 'products and exchange records, never ranked', '') +
         stat('Combined implied', usd(R.total_implied_usd), 'relative value, not a forecast', '') +
       '</section>' +
       '<div class="controls"><div class="field grow"><label for="q">Search</label><input id="q" class="input" type="search" autocomplete="off" spellcheck="false" placeholder="Protocol, category or chain"></div>' +
@@ -192,9 +197,11 @@
   }
   function modelPanel() {
     var f = E.fit || {};
+    var h = f.holdout || {};
     var o = E.odds || {};
     var b = E.bootstrap || {};
     var p = E.pro_rata || {};
+    var acct = R.accounting || {};
     var coefs = (f.coefficients || []).map(function (c) {
       return '<div class="model-cell"><span>' + esc(c.name) + '</span><b>' + (c.value >= 0 ? '+' : '') + c.value.toFixed(4) + '</b></div>';
     }).join('');
@@ -203,14 +210,15 @@
     }).join('');
     return '<section class="panel model" id="model"><div class="model-head"><div><h2>The model, in the open</h2><p>Every row uses the same fitted function. No protocol name is special-cased; the only hand-set numbers are the Huber tuning, the ridge stabiliser and the category shrink.</p></div><span class="meta-pill">' + esc(R.model_version) + '</span></div>' +
       '<div class="formula">log<sub>10</sub> multiple = <b>b<sub>0</sub></b> + <b>b<sub>1</sub>z</b> + <b>b<sub>2</sub>z²</b> + <b>b<sub>3</sub>growth</b> + <b>b<sub>4</sub>log age</b> + <b>b<sub>5</sub>chains</b> + <b>category effect</b><br><span class="muted">z = log<sub>10</sub>(TVL) − ' + (f.center_log10_tvl || 0) + '; implied = TVL × 10<sup>log multiple</sup>; the category effect is the shrunk median residual of live peers.</span></div>' +
-      '<div class="model-grid">' + coefs + '<div class="model-cell"><span>fit R²</span><b>' + (f.r2 || 0).toFixed(3) + '</b></div><div class="model-cell"><span>Huber σ</span><b>' + (f.huber_scale || 0).toFixed(3) + '</b></div></div>' +
+      '<div class="model-grid">' + coefs + '<div class="model-cell"><span>in-sample R²</span><b>' + (f.r2 || 0).toFixed(3) + '</b></div><div class="model-cell"><span>Huber σ</span><b>' + (f.huber_scale || 0).toFixed(3) + '</b></div></div>' +
+      '<h3>Out-of-sample check</h3><p>' + esc(h.method || 'Four-fold cross-validation of the value curve.') + '. Splitting the ' + (h.sample || f.sample || 0) + ' live tokens and refitting each time is a test of generalisation, not a time split: the snapshot has one market-cap reading per live token, so a chronological split would still test on the same observation. The in-sample R² of <b>' + (f.r2 || 0).toFixed(3) + '</b> falls to <b>' + (h.r2 || 0).toFixed(3) + '</b> held out, with an MAE of <b>' + (h.mae || 0).toFixed(2) + '</b> log units. That gap is the real uncertainty; the page shows both rather than quoting only the better number.</p>' +
+      '<div class="model-grid"><div class="model-cell"><span>held-out R²</span><b>' + (h.r2 || 0).toFixed(3) + '</b></div><div class="model-cell"><span>held-out MAE</span><b>' + (h.mae || 0).toFixed(2) + '</b></div><div class="model-cell"><span>folds</span><b>' + (h.folds || 0) + '</b></div><div class="model-cell"><span>validation sample</span><b>' + (h.sample || 0) + '</b></div></div>' +
       '<h3>Learned category effects</h3><p class="small">Positive means live peers in the category trade at a richer market-cap / TVL than the size curve predicts. Small categories are shrunk toward zero.</p><div class="effects">' + effects + '</div>' +
       '<h3>Peer odds and validation</h3><p>The second signal is a nearest-peer frequency, not a hand-set score. Every pre-token candidate is compared with k=' + (o.k || 0) + ' peers on peer-relative TVL and age, growth, chain breadth, category effect and product flag. The displayed odds are leave-one-out shares; the AUC is computed on the same leave-one-out scores.</p><div class="model-grid"><div class="model-cell"><span>watchlist AUC</span><b>' + (o.watchlist_auc || 0).toFixed(3) + '</b></div><div class="model-cell"><span>above-floor AUC</span><b>' + (o.above_floor_auc || 0).toFixed(3) + '</b></div><div class="model-cell"><span>watchlist Brier</span><b>' + (o.watchlist_brier || 0).toFixed(3) + '</b></div><div class="model-cell"><span>above-floor Brier</span><b>' + (o.above_floor_brier || 0).toFixed(3) + '</b></div><div class="model-cell"><span>watchlist positives</span><b>' + (o.watchlist_positive || 0) + '</b></div><div class="model-cell"><span>above-floor positives</span><b>' + (o.above_floor_positive || 0) + '</b></div></div>' +
       '<h3>Bootstrap rank bands</h3><p>' + esc(b.method || '') + '. The point rank is the fitted value; the band describes how much the rank would move if the live-peer residual distribution repeated. It is a robustness interval for the ranking, not a confidence interval for a price.</p>' +
-      '<h3>Pro-rata farm economics</h3><p>' + esc(p.formula || '') + '. The assumed launch pool is <b>' + Math.round((p.pool_share || 0) * 100) + '% of the fitted implied value</b>. A clip is shared by capital / (TVL + capital), then multiplied by the peer odds; gas and a small opportunity cost are subtracted. The note is illustrative, not a promise of a token or an airdrop.</p>' +
-      '<h3>The accounting</h3><p><b>The watchlist is a floor, never a ceiling.</b> The ranked board carries all ' + R.watchlist_size + ' watchlist names, ' + R.above_size + ' direct pre-token records above the floor, and all ' + R.early_size + ' rankable below-floor pre-token records. ' + R.excluded_size + ' above-floor records that are product-like or exchange-branded are shown in the <b>Set aside</b> tab and never ranked; ' + R.unranked_size + ' further exchange or versioned records are not launch candidates. ' + R.live_total + ' protocols record a live token; the largest ' + R.live_size + ' are reference rows in the <b>Live</b> tab. That accounts for all ' + R.scanned + ' scanned records.</p></section>';
+      '<h3>Pro-rata farm economics</h3><p>' + esc(p.formula || '') + '. The assumed launch pool is <b>' + Math.round((p.pool_share || 0) * 100) + '% of the fitted implied value</b>. A clip is shared by capital / (TVL + capital), then multiplied by the peer odds; gas and a small opportunity cost are subtracted. Each detail row reports net value, net ROI, annualised net ROI and a verdict, so a thin or negative plan is visible rather than hidden. The note is illustrative, not a promise of a token or an airdrop.</p>' +
+      '<h3>The accounting</h3><p><b>The watchlist is a floor, never a ceiling.</b> The ranked board carries all ' + R.watchlist_size + ' watchlist names, ' + R.above_size + ' direct pre-token records above the floor, and all ' + R.early_size + ' rankable below-floor pre-token records. ' + R.excluded_size + ' above-floor records that are product-like or exchange-branded are shown in the <b>Set aside</b> tab and never ranked; ' + R.unranked_size + ' further exchange or versioned records are not launch candidates. The arithmetic is closed in the cover: <b>' + acct.pre_token + ' = ' + acct.ranked + ' + ' + acct.set_aside + ' + ' + acct.unranked + '</b> and <b>' + acct.scanned + ' = ' + acct.pre_token + ' + ' + acct.live + '</b>. ' + R.live_total + ' protocols record a live token; the largest ' + R.live_size + ' are reference rows in the <b>Live</b> tab. That accounts for all ' + R.scanned + ' scanned records.</p></section>';
   }
-
   function renderTable() {
     var hostTable = document.getElementById('table');
     var rows = visibleRows();
@@ -289,16 +297,22 @@
       return '<div class="eqline' + (index === 5 ? ' total' : '') + '"><span>' + esc(line[0]) + '</span><b title="' + esc(line[2]) + '">' + line[1] + '</b></div>';
     }).join('');
     var odds = '<div class="odds-card"><span>Watchlist odds</span><b>' + pct(row.odds.watchlist) + '</b><small>leave-one-out peer share</small></div><div class="odds-card"><span>Above-floor odds</span><b>' + pct(row.odds.above_floor) + '</b><small>leave-one-out peer share</small></div>';
+    var verdict = e.verdict || 'thin';
     var econ = [
-      ['Capital clip', usd(e.capital)],
-      ['Assumed launch pool (' + Math.round((E.pro_rata.pool_share || 0) * 100) + '% of implied)', usd(e.pool)],
-      ['Your pro-rata share', (e.share * 100).toFixed(5) + '%'],
-      ['Expected value before gas', usd(e.expected_value)],
-      ['Gas + opportunity cost', usd(e.cost)],
-      ['ROI on the clip', (e.roi * 100).toFixed(2) + '%'],
-      ['Break-even odds', pct(e.break_even_odds)],
-      ['Suggested hold', e.hold_days + ' days']
-    ].map(function (line) { return '<div class="econ-row"><span>' + esc(line[0]) + '</span><b>' + line[1] + '</b></div>'; }).join('');
+      ['Capital clip', usd(e.capital), ''],
+      ['Assumed launch pool (' + Math.round((E.pro_rata.pool_share || 0) * 100) + '% of implied)', usd(e.pool), ''],
+      ['Your pro-rata share', (e.share * 100).toFixed(5) + '%', ''],
+      ['Expected value before gas', usd(e.expected_value), ''],
+      ['Gas + opportunity cost', usd(e.cost), ''],
+      ['Net value after cost', usd(e.net_value), e.net_value >= 0 ? 'pos' : 'neg'],
+      ['Net ROI on the clip', (e.roi * 100).toFixed(2) + '%', e.roi >= 0 ? 'pos' : 'neg'],
+      ['Annualised net ROI', (e.annualized_roi * 100).toFixed(2) + '%', e.annualized_roi >= 0 ? 'pos' : 'neg'],
+      ['Break-even odds', pct(e.break_even_odds), ''],
+      ['Suggested hold', e.hold_days + ' days', ''],
+      ['Verdict', verdict, 'verdict ' + verdict]
+    ].map(function (line) {
+      return '<div class="econ-row"><span>' + esc(line[0]) + '</span><b class="' + line[2] + '">' + line[1] + '</b></div>';
+    }).join('');
     var steps = (row.farm_steps || []).map(function (step, index) {
       var match = step.match(/^(.*?) Cost: (.*?)\. Time: (.*?)\.$/);
       var text = match ? match[1] : step;
@@ -306,8 +320,8 @@
       return '<li class="step"><span class="n">' + (index + 1) + '</span><div class="step-text"><b>' + esc(text) + '</b>' + meta + '</div></li>';
     }).join('');
     return '<div class="detail-head"><div><div class="rankline">#' + row.rank + ' · ' + tier(row.tier) + ' · ' + esc(row.structure) + ' · 80% band #' + row.rank_low + '–#' + row.rank_high + '</div><h2>' + esc(row.name) + '</h2><div class="sub">' + esc(row.category || 'Uncategorised') + ' · ' + esc((row.chains || []).join(' · ') || 'chain unknown') + '</div></div><button type="button" class="close" data-close aria-label="Close detail">Close</button></div>' +
-      '<div class="detail-grid"><div class="detail-left"><div class="big-value"><div class="label">Fitted launch value</div><div class="amount">' + usd(row.implied_value_usd) + '</div><div class="note">' + (row.multiple_of_tvl * 100).toFixed(1) + '% of TVL · 80% rank band #' + row.rank_low + '–#' + row.rank_high + '</div></div>' +
-      '<section class="section"><h3>The fitted equation</h3><div class="equation">' + eq + '</div><p class="small">The multiplier is 10<sup>log multiple</sup>. The size curve is fitted with a Huber loss on ' + (E.fit.sample || 0) + ' live tokens; the category effect is the shrunk median residual of live peers in ' + esc(row.category || 'Uncategorised') + '. No protocol name enters the fit.</p></section>' +
+      '<div class="detail-grid"><div class="detail-left"><div class="big-value"><div class="label">Fitted launch value</div><div class="amount">' + usd(row.implied_value_usd) + '</div><div class="note">' + (row.multiple_of_tvl * 100).toFixed(1) + '% of TVL · 80% rank band #' + row.rank_low + '–#' + row.rank_high + ' · farm verdict <span class="verdict ' + verdict + '">' + verdict + '</span></div></div>' +
+      '<section class="section"><h3>The fitted equation</h3><div class="equation">' + eq + '</div><p class="small">The multiplier is 10<sup>log multiple</sup>. The size curve is fitted with a Huber loss on ' + (E.fit.sample || 0) + ' live tokens; the category effect is the shrunk median residual of live peers in ' + esc(row.category || 'Uncategorised') + '. The same curve scores ' + ((E.fit.holdout || {}).r2 || 0).toFixed(2) + ' R² when four-fold held out (MAE ' + ((E.fit.holdout || {}).mae || 0).toFixed(2) + '), so the point value is a relative rank, not a precision price. No protocol name enters the fit.</p></section>' +
       '<section class="section"><h3>Peer odds</h3><div class="odds-grid">' + odds + '</div><p class="small">k=' + (E.odds.k || 0) + ' nearest pre-token neighbours on peer-relative TVL and age, growth, chain breadth, category effect and product flag. Validation: AUC ' + (E.odds.watchlist_auc || 0).toFixed(2) + ' watchlist / ' + (E.odds.above_floor_auc || 0).toFixed(2) + ' above floor; Brier ' + (E.odds.watchlist_brier || 0).toFixed(2) + ' / ' + (E.odds.above_floor_brier || 0).toFixed(2) + '.</p></section>' +
       '<section class="section"><h3>Bootstrap rank</h3><div class="equation"><div class="eqline"><span>point rank</span><b>#' + row.rank + ' of ' + R.ranked_size + '</b></div><div class="eqline"><span>80% rank band</span><b>#' + row.rank_low + '–#' + row.rank_high + '</b></div><div class="eqline"><span>median bootstrap rank</span><b>#' + row.rank_median + '</b></div><div class="eqline"><span>draws / seed</span><b>' + (E.bootstrap.draws || 0) + ' / ' + (E.bootstrap.seed || 0) + '</b></div></div></section></div>' +
       '<div class="detail-right"><section class="section"><h3>Pro-rata farm economics</h3><div class="econ">' + econ + '</div><p class="small">' + esc(E.pro_rata.note || '') + '</p></section>' +

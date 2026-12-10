@@ -1,4 +1,4 @@
-// Token Radar 3.0: one snapshot in, one evidence-first radar out.
+// Token Radar 4.0: one snapshot in, one auditable launch radar out.
 //
 // Reads /input/snapshot.json, fits a Huber size curve and peer odds in lib/model.ts,
 // writes /output/board.json and /output/data.js, copies dashboard/ and screenshots/ to
@@ -143,6 +143,7 @@ writeFileSync(
 );
 
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols scanned, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.watchlist_size} watchlist, ${radar.above_size} above floor, ${radar.early_size} early; ${radar.unranked_size} exchange/versioned; ${radar.live_size} of ${radar.live_total} live shown)\n` +
+  `token radar: ${snapshot.protocols.length} scanned = ${radar.accounting.pre_token} pre-token + ${radar.accounting.live} live; ${radar.accounting.pre_token} = ${radar.accounting.ranked} ranked + ${radar.accounting.set_aside} set aside + ${radar.accounting.unranked} unranked\n` +
+  `token radar: ${board.length} rows ranked (${radar.watchlist_size} watchlist, ${radar.above_size} above floor, ${radar.early_size} early); held-out R2 ${radar.evidence.fit.holdout.r2}, MAE ${radar.evidence.fit.holdout.mae}\n` +
     `token radar: wrote board.json, data.js, dashboard/ (3 files), screenshots/ (${shots.length} images) and dossier.json to ${out}\n`,
 );

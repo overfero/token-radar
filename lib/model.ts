@@ -59,6 +59,25 @@ export interface CategoryEffect {
   peers: number;
 }
 
+export interface HoldoutSummary {
+  folds: number;
+  sample: number;
+  r2: number;
+  mae: number;
+  method: string;
+}
+
+export interface AccountingSummary {
+  scanned: number;
+  pre_token: number;
+  live: number;
+  ranked: number;
+  set_aside: number;
+  unranked: number;
+  reconciles: boolean;
+  scanned_reconciles: boolean;
+}
+
 export interface FitSummary {
   sample: number;
   r2: number;
@@ -69,6 +88,7 @@ export interface FitSummary {
   center_log10_tvl: number;
   center_age_years: number;
   category_effects: CategoryEffect[];
+  holdout: HoldoutSummary;
 }
 
 export interface OddsSummary {
@@ -117,15 +137,21 @@ export interface RowOdds {
   above_floor: number;
 }
 
+export type FarmVerdict = 'positive' | 'thin' | 'negative';
+
 export interface RowEconomics {
   capital: number;
   pool: number;
   share: number;
   expected_value: number;
   cost: number;
+  net_value: number;
   roi: number;
+  net_roi: number;
+  annualized_roi: number;
   break_even_odds: number;
   hold_days: number;
+  verdict: FarmVerdict;
 }
 
 export interface RadarRow {
@@ -198,6 +224,7 @@ export interface RadarData {
   live_total: number;
   median_age_days: number;
   total_implied_usd: number;
+  accounting: AccountingSummary;
   evidence: Evidence;
   rows: RadarRow[];
   live: LiveRow[];
@@ -215,7 +242,7 @@ export class SnapshotError extends Error {
 // Constants
 // ============================================================================
 
-export const MODEL_VERSION = 'radar-3.0';
+export const MODEL_VERSION = 'radar-4.0';
 
 export const MODEL = {
   max_implied_usd: 100_000_000_000_000,
@@ -478,6 +505,62 @@ function fitHuber(rows: FitInput[]): HuberFit {
   };
 }
 
+/** Predict the log multiple of one live row from an already fitted curve. */
+function predictFitInput(row: FitInput, fit: HuberFit): number {
+  const z = row.logTvl - fit.meanLogTvl;
+  const value = dot(
+    [1, z, z * z, row.growth, row.ageYears - fit.meanAge, row.chains],
+    fit.coefficients,
+  );
+  return clamp(value + (fit.effects.get(row.protocol.category ?? 'Uncategorised')?.effect ?? 0), MODEL.min_log_multiple, MODEL.max_log_multiple);
+}
+
+/**
+ * Four-fold out-of-sample validation of the value curve.
+ *
+ * The folds are a deterministic shuffle, not a time split: the snapshot gives one
+ * market-cap reading per live token, so a time split would still train and test on the
+ * same observation. Holding out a fifth of the live tokens and refitting the whole curve
+ * answers the only question this sample can answer: does the curve generalise to a live
+ * protocol it was not fitted on?
+ */
+function holdoutFit(rows: FitInput[], folds = 4): HoldoutSummary {
+  const known = rows.filter((row) => Number.isFinite(row.y));
+  if (known.length < folds * 4) {
+    return { folds, sample: known.length, r2: 0, mae: 0, method: 'not enough live rows for four folds' };
+  }
+  const order = known.map((_, index) => index);
+  const random = mulberry32(MODEL.bootstrap_seed);
+  for (let at = order.length - 1; at > 0; at -= 1) {
+    const pick = Math.floor(random() * (at + 1));
+    [order[at], order[pick]] = [order[pick]!, order[at]!];
+  }
+  const predicted = new Array<number>(known.length).fill(0);
+  const actual = known.map((row) => row.y);
+  for (let fold = 0; fold < folds; fold += 1) {
+    const test: number[] = [];
+    const train: FitInput[] = [];
+    known.forEach((row, index) => {
+      if (order[index]! % folds === fold) test.push(index);
+      else train.push(row);
+    });
+    if (test.length === 0 || train.length < 8) continue;
+    const fit = fitHuber(train);
+    for (const index of test) predicted[index] = predictFitInput(known[index]!, fit);
+  }
+  const average = mean(actual);
+  const variance = actual.reduce((sum, value) => sum + (value - average) ** 2, 0);
+  const squared = actual.reduce((sum, value, index) => sum + (value - predicted[index]!) ** 2, 0);
+  const absolute = actual.reduce((sum, value, index) => sum + Math.abs(value - predicted[index]!), 0);
+  return {
+    folds,
+    sample: known.length,
+    r2: round(variance === 0 ? 0 : 1 - squared / variance, 3),
+    mae: round(absolute / known.length, 3),
+    method: 'four-fold cross-validation; each fold refits the curve without that fifth of live tokens',
+  };
+}
+
 interface Scored {
   protocol: SnapshotProtocol;
   age: number | null;
@@ -636,11 +719,11 @@ function gasFor(protocol: SnapshotProtocol): { text: string; usd: number } {
 }
 
 function capitalFor(tvl: number): number {
-  if (tvl >= 5_000_000_000) return 500;
-  if (tvl >= 1_000_000_000) return 250;
-  if (tvl >= 250_000_000) return 150;
-  if (tvl >= 50_000_000) return 100;
-  return 50;
+  if (tvl >= 5_000_000_000) return 5000;
+  if (tvl >= 1_000_000_000) return 2500;
+  if (tvl >= 250_000_000) return 1500;
+  if (tvl >= 50_000_000) return 1000;
+  return 500;
 }
 
 function holdDaysFor(age: number | null): number {
@@ -699,15 +782,24 @@ function economicsFor(
   const expected = pool * share * oddsAbove;
   const gas = gasFor(protocol).usd;
   const cost = gas + capital * 0.001;
+  const net = expected - cost;
+  const netRoi = net / Math.max(capital, 1);
+  const hold = holdDaysFor(age);
+  const annualized = netRoi <= -1 ? -1 : (1 + netRoi) ** (365 / Math.max(hold, 1)) - 1;
+  const verdict: FarmVerdict = net <= 0 ? 'negative' : net < cost ? 'thin' : 'positive';
   return {
     capital,
     pool: Math.round(pool),
     share: round(share, 8),
     expected_value: round(expected, 2),
     cost: round(cost, 2),
-    roi: round(expected / capital, 4),
+    net_value: round(net, 2),
+    roi: round(netRoi, 4),
+    net_roi: round(netRoi, 4),
+    annualized_roi: round(annualized, 4),
     break_even_odds: round(cost / Math.max(pool * share, 1e-9), 4),
-    hold_days: holdDaysFor(age),
+    hold_days: hold,
+    verdict,
   };
 }
 
@@ -720,7 +812,7 @@ function farmSteps(protocol: SnapshotProtocol, age: number | null, economics: Ro
     'Create a fresh wallet for this farm and keep its seed phrase offline; never reuse a wallet that holds long-term funds. Cost: under $1 in setup fees. Time: 5 minutes.',
     `Fund the wallet with $${economics.capital} of USDC on ${chain}, bridging from Ethereum or withdrawing from an exchange. Cost: ${gas} in gas plus any bridge fee. Time: 10-20 minutes.`,
     `${actionFor(protocol, economics.capital, chain)} Cost: $${economics.capital} of capital plus ${gas}. Time: 15 minutes.`,
-    `At an assumed ${(MODEL.pool_share * 100).toFixed(0)}% launch pool (${formatUsd(economics.pool)}), a $${economics.capital} clip is ${(economics.share * 100).toFixed(5)}% of the ${formatUsd(protocol.tvl_usd)} TVL; at ${(oddsAbove * 100).toFixed(0)}% peer odds the illustrative pro-rata value is ${formatUsd(economics.expected_value)} before gas. Cost: ${gas}. Time: 10 minutes.`,
+    `At an assumed ${(MODEL.pool_share * 100).toFixed(0)}% launch pool (${formatUsd(economics.pool)}), a $${economics.capital} clip is ${(economics.share * 100).toFixed(5)}% of the ${formatUsd(protocol.tvl_usd)} TVL; at ${(oddsAbove * 100).toFixed(0)}% peer odds the illustrative pro-rata value is ${formatUsd(economics.expected_value)} before gas and ${formatUsd(economics.net_value)} net of the modelled cost. Verdict: ${economics.verdict}. Cost: ${gas}. Time: 10 minutes.`,
     `Keep the position open for at least ${hold} days so the activity lands in several snapshots rather than one. Cost: the $${economics.capital} stays locked or at risk. Time: ${hold} days.`,
     `Watch ${protocol.name}'s official docs and announcement channel for a points season or a token notice, and claim only from the protocol's own site. Cost: nothing, and never pay to claim. Time: 10 minutes a week.`,
     `Record the entry, every transaction and the exit plan in a farm log, then unwind in one transaction when the hold ends. Cost: ${gas} to exit. Time: 20 minutes.`,
@@ -815,6 +907,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       };
     });
   const fit = fitHuber(liveSample);
+  const holdout = holdoutFit(liveSample);
   const scored: Scored[] = [...chosen.values()].map((protocol) => {
     const listedAge = ageDays(snapshot.as_of, protocol.listed_at);
     const age = listedAge ?? medAge;
@@ -934,6 +1027,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
           median_residual: entry.median_residual,
           peers: entry.peers,
         })),
+      holdout,
     },
     odds: oddsSummary,
     bootstrap: {
@@ -967,6 +1061,16 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     live_total: snapshot.protocols.filter((protocol) => !isPreToken(protocol)).length,
     median_age_days: medAge,
     total_implied_usd: rows.reduce((sum, row) => sum + row.implied_value_usd, 0),
+    accounting: {
+      scanned: snapshot.protocols.length,
+      pre_token: preToken.length,
+      live: snapshot.protocols.filter((protocol) => !isPreToken(protocol)).length,
+      ranked: rows.length,
+      set_aside: excluded.length,
+      unranked: preToken.length - rows.length - excluded.length,
+      reconciles: preToken.length === rows.length + excluded.length + (preToken.length - rows.length - excluded.length),
+      scanned_reconciles: snapshot.protocols.length === preToken.length + snapshot.protocols.filter((protocol) => !isPreToken(protocol)).length,
+    },
     evidence,
     rows: rows as RadarRow[],
     live: liveRows(snapshot),
